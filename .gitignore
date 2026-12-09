@@ -1,29 +1,26 @@
-# Build tools and outputs
-.tools/
-**/bin/
-**/obj/
-artifacts/
-**/TestResults/
-*.tar.gz
-*.zip
+# Gradle / Kotlin
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
 *.log
+hs_err_pid*.log
+replay_pid*.log
 
-# IDE / user-local configuration
-.vs/
-.vscode/
+# Native build output and staged libraries (produced by buildNative)
+engine/build/
+app/src/main/resources/native/
+
+# IDE
 .idea/
-*.user
-*.suo
-*.pubxml.user
+*.iml
+.vscode/
+
+# OS
 .DS_Store
+Thumbs.db
 
-# Private runtime data (including temporary, journal and backup files)
-credentials*.json
-*.dpapi*
-*.db*
+# Local secrets and user data
+*.env
 .env*
-
-# Leftovers from the removed web starter; never package these
-node_modules/
-dist/
-.wrangler/
+secrets.properties

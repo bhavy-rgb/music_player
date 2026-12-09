@@ -8,14 +8,23 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 4
 
-[*.{xaml,xml,csproj,props,pubxml,yml,yaml,json}]
-indent_size = 2
+[*.{kt,kts}]
+max_line_length = 120
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
 
-[*.cs]
-csharp_style_namespace_declarations = file_scoped:suggestion
-csharp_style_var_for_built_in_types = true:suggestion
-csharp_style_var_when_type_is_apparent = true:suggestion
-csharp_style_var_elsewhere = true:suggestion
+[*.{cpp,h}]
+indent_size = 4
+max_line_length = 110
+
+[*.{yml,yaml,json}]
+indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+[gradlew]
+end_of_line = lf
+
+[*.{bat,ps1}]
+end_of_line = crlf

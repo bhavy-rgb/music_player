@@ -1,0 +1,129 @@
+package app.scorp.security
+
+import java.nio.file.Files
+import app.scorp.spotify.Pkce
+import java.util.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class InputValidationTest {
+
+    @Test
+    fun `control characters are removed and length is capped`() {
+        val cleaned = InputValidation.text("Hello\u0000\u0007 World\n\n", max = 50)
+        assertEquals("Hello World", cleaned)
+        assertEquals(5, InputValidation.text("abcdefghij", max = 5).length)
+    }
+
+    @Test
+    fun `only https urls survive`() {
+        assertNull(InputValidation.httpsUrl("http://open.spotify.com/playlist/x"))
+        assertNull(InputValidation.httpsUrl("javascript:alert(1)"))
+        assertNull(InputValidation.httpsUrl("https://user:pass@example.com/x"))
+        assertTrue(InputValidation.httpsUrl("https://example.com/x") != null)
+    }
+
+    @Test
+    fun `file names with separators are rejected`() {
+        assertNull(InputValidation.safeFileName("../../etc/passwd"))
+        assertNull(InputValidation.safeFileName("a/b.txt"))
+        assertEquals("plain.txt", InputValidation.safeFileName("plain.txt"))
+    }
+
+    @Test
+    fun `spotify links parse in all three shapes`() {
+        assertEquals("37i9dQZF1DXcBWIGoYBM5M", SpotifyLinkParser.playlistId(
+            "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc"))
+        assertEquals("37i9dQZF1DXcBWIGoYBM5M", SpotifyLinkParser.playlistId("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"))
+        assertNull(SpotifyLinkParser.playlistId("https://example.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
+        assertNull(SpotifyLinkParser.playlistId("https://open.spotify.com/track/abc"))
+    }
+}
+
+class PkceTest {
+
+    @Test
+    fun `challenge matches the RFC 7636 vector`() {
+        assertEquals(
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            Pkce.challengeFor("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+        )
+    }
+
+    @Test
+    fun `verifier length is inside the spec range`() {
+        val pair = Pkce.generate(Random(7).let { SecureRandomStub(it) })
+        assertTrue(pair.verifier.length in 43..128)
+        assertFalse(pair.verifier.contains('='))
+        assertFalse(pair.challenge.contains('='))
+    }
+
+    /** Deterministic SecureRandom so the test does not flake. */
+    private class SecureRandomStub(random: Random) : java.security.SecureRandom() {
+        private val source = random
+        override fun nextInt(bound: Int): Int = source.nextInt(bound)
+        override fun nextBytes(bytes: ByteArray) {
+            val filler = ByteArray(bytes.size)
+            source.nextBytes(filler)
+            filler.copyInto(bytes)
+        }
+    }
+}
+
+class TokenVaultTest {
+
+    @Test
+    fun `round trips secrets`() {
+        val dir = Files.createTempDirectory("vault-test")
+        val vault = TokenVault(dir.resolve("vault.key"), dir.resolve("vault.bin"))
+
+        vault.save(mapOf("access" to "abc", "refresh" to "def"))
+        assertEquals(mapOf("access" to "abc", "refresh" to "def"), vault.load())
+
+        vault.clear()
+        assertEquals(emptyMap(), vault.load())
+    }
+
+    @Test
+    fun `tampered ciphertext is rejected`() {
+        val dir = Files.createTempDirectory("vault-tamper")
+        val dataFile = dir.resolve("vault.bin")
+        val vault = TokenVault(dir.resolve("vault.key"), dataFile)
+        vault.save(mapOf("access" to "abc"))
+
+        val bytes = Files.readAllBytes(dataFile)
+        bytes[bytes.size - 1] = (bytes[bytes.size - 1] + 1).toByte()
+        Files.write(dataFile, bytes)
+
+        assertEquals(emptyMap(), vault.load())
+    }
+
+    @Test
+    fun `plaintext never appears in the file`() {
+        val dir = Files.createTempDirectory("vault-plain")
+        val dataFile = dir.resolve("vault.bin")
+        TokenVault(dir.resolve("vault.key"), dataFile).save(mapOf("access" to "SECRETVALUE"))
+        assertFalse(Files.readAllBytes(dataFile).toString(Charsets.ISO_8859_1).contains("SECRETVALUE"))
+    }
+}
+
+class SafePathsTest {
+
+    @Test
+    fun `paths outside the root are rejected`() {
+        val root = java.nio.file.Path.of("/music")
+        assertTrue(SafePaths.within(root, java.nio.file.Path.of("/music/album/song.flac")))
+        assertFalse(SafePaths.within(root, java.nio.file.Path.of("/music/../etc/passwd")))
+    }
+
+    @Test
+    fun `oversized files are refused before reading`() {
+        val file = Files.createTempFile("cap", ".txt")
+        Files.writeString(file, "x".repeat(64))
+        val error = runCatching { SafePaths.readTextCapped(file, 16) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+    }
+}
