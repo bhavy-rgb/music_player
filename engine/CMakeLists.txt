@@ -15,7 +15,11 @@ endif()
 
 add_library(scorp_engine SHARED ${SCORP_SOURCES})
 target_include_directories(scorp_engine PRIVATE include third_party)
-target_compile_definitions(scorp_engine PRIVATE MA_NO_ENCODING MA_NO_RESOURCE_MANAGER)
+# No feature macros: MA_NO_RESOURCE_MANAGER removes ma_sound_init_from_file
+# (the engine loads through the resource manager), and MA_NO_ENCODING drags the
+# WAV reader into a half-built configuration on MSVC. Defaults are the
+# well-tested path.
+
 
 if(SCORP_BUILD_JNI)
     find_package(JNI REQUIRED)

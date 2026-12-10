@@ -10,6 +10,10 @@
  */
 #include "scorp_engine.h"
 
+#if defined(MA_NO_RESOURCE_MANAGER) || defined(MA_NO_DECODING)
+#error "Scorp needs miniaudio's resource manager: ma_sound_init_from_file is declared only when it is enabled."
+#endif
+
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
