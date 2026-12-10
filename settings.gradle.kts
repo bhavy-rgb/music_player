@@ -9,6 +9,9 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
+        // Compose Desktop pulls androidx.annotation, androidx.collection and the
+        // lifecycle libraries, which are published to Google's Maven only.
+        google()
         mavenCentral()
     }
 }
