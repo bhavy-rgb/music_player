@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
  */
 enum class Icon {
     Play, Pause, Next, Previous, Shuffle, Repeat, RepeatOne, Queue, Lyrics,
-    Search, Folder, Settings, Import, Volume, Mute, Close, Check, Link, Chevron, Trash,
+    Search, Folder, Settings, Import, Volume, Mute, Close, Check, Link, Chevron, Up, Trash,
 }
 
 @Composable
@@ -148,6 +148,8 @@ fun ScorpIcon(
             }
 
             Icon.Chevron -> { line(9f, 5.5f, 15.5f, 12f); line(15.5f, 12f, 9f, 18.5f) }
+
+            Icon.Up -> { line(12f, 19f, 12f, 5.5f); line(12f, 5.5f, 6.5f, 11f); line(12f, 5.5f, 17.5f, 11f) }
 
             Icon.Trash -> {
                 line(5f, 7f, 19f, 7f); line(9.5f, 7f, 9.5f, 4.5f); line(9.5f, 4.5f, 14.5f, 4.5f); line(14.5f, 4.5f, 14.5f, 7f)

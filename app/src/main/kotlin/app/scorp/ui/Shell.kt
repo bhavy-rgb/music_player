@@ -54,8 +54,8 @@ enum class Screen(val label: String, val icon: Icon) {
 enum class SidePanel { None, Queue, Lyrics }
 
 @Composable
-fun Shell(vm: ScorpViewModel) {
-    var screen by remember { mutableStateOf(Screen.Library) }
+fun Shell(vm: ScorpViewModel, initialScreen: Screen = Screen.Library) {
+    var screen by remember { mutableStateOf(initialScreen) }
     var panel by remember { mutableStateOf(SidePanel.None) }
     val palette = LocalScorp.current
     val settings by vm.settings.collectAsState()

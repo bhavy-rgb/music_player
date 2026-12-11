@@ -222,7 +222,7 @@ private fun ItemRow(index: Int, item: PlaylistItem, onOpen: (String) -> Unit, on
 
         StatusPill(text = if (matched) "local" else "reference", positive = matched)
 
-        Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(58.dp), contentAlignment = Alignment.CenterEnd) {
             if (matched) {
                 GhostButton("Play", onClick = onPlay)
             } else {

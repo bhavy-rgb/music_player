@@ -44,17 +44,29 @@ import java.io.File
  */
 @Composable
 fun FolderPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
-    val palette = LocalScorp.current
-    var current by remember { mutableStateOf(startFolder()) }
-    val listing = remember(current) { readFolders(current) }
-    val folders = listing.getOrNull().orEmpty()
-
     Dialog(
         onCloseRequest = onDismiss,
         state = rememberDialogState(width = 760.dp, height = 560.dp),
         title = "Choose a folder",
     ) {
-        Row(Modifier.fillMaxSize().background(palette.base)) {
+        FolderPickerContent(onDismiss = onDismiss, onSelect = onSelect)
+    }
+}
+
+/** The dialog body, split out so it can be rendered and tested on its own. */
+@Composable
+fun FolderPickerContent(
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    initialFolder: File = startFolder(),
+) {
+    val palette = LocalScorp.current
+    var current by remember { mutableStateOf(initialFolder) }
+    val listing = remember(current) { readFolders(current) }
+    val folders = listing.getOrNull().orEmpty()
+
+        Row(modifier.fillMaxSize().background(palette.base)) {
             Column(
                 Modifier
                     .width(190.dp)
@@ -101,7 +113,7 @@ fun FolderPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
                     GhostButton(
                         label = "Up one level",
                         onClick = { current.parentFile?.let { current = it } },
-                        icon = Icon.Chevron,
+                        icon = Icon.Up,
                         enabled = current.parentFile != null,
                     )
                 }
@@ -110,7 +122,7 @@ fun FolderPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
                 Hairline()
 
                 if (listing.isFailure) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 24.dp)) {
                         Text(
                             "This folder cannot be read. Try another place on the left.",
                             style = MaterialTheme.typography.bodySmall,
@@ -118,7 +130,7 @@ fun FolderPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
                         )
                     }
                 } else if (folders.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 24.dp)) {
                         Text(
                             "No subfolders here. Use this folder, or go up a level.",
                             style = MaterialTheme.typography.bodySmall,
@@ -158,7 +170,6 @@ fun FolderPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -254,9 +265,11 @@ private fun readFolders(dir: File): Result<List<File>> = runCatching {
 /** Short chain of the last three names, never the full path. */
 private fun breadcrumb(dir: File): String {
     val names = generateSequence(dir) { it.parentFile }
-        .map { it.name.ifBlank { it.path } }
+        .map { it.name }
+        .filter { it.isNotBlank() }
         .take(3)
         .toList()
         .reversed()
-    return names.joinToString("  /  ")
+    val prefix = if (dir.parentFile?.parentFile?.parentFile != null) "..." else ""
+    return (listOf(prefix) + names).filter { it.isNotEmpty() }.joinToString("  /  ")
 }
