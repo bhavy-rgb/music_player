@@ -34,6 +34,7 @@ import app.scorp.model.Track
 import app.scorp.state.ScorpViewModel
 import app.scorp.theme.ScorpFonts
 import app.scorp.ui.EmptyState
+import app.scorp.ui.FolderPickerDialog
 import app.scorp.ui.GhostButton
 import app.scorp.ui.Hairline
 import app.scorp.ui.Icon
@@ -62,6 +63,7 @@ fun LibraryScreen(vm: ScorpViewModel) {
 
     var query by remember { mutableStateOf("") }
     var sortKey by remember { mutableStateOf(SortKey.Title) }
+    var pickerOpen by remember { mutableStateOf(false) }
 
     val shown = remember(library, query, sortKey) {
         val needle = query.trim().lowercase()
@@ -110,9 +112,7 @@ fun LibraryScreen(vm: ScorpViewModel) {
                 )
                 ScorpButton(
                     label = if (scan.running) "Scanning" else "Add folder",
-                    onClick = {
-                        FolderPicker.choose()?.let(vm::addFolder)
-                    },
+                    onClick = { pickerOpen = true },
                     icon = Icon.Folder,
                     enabled = !scan.running,
                 )
@@ -129,7 +129,7 @@ fun LibraryScreen(vm: ScorpViewModel) {
                     action = {
                         ScorpButton(
                             label = "Choose a folder",
-                            onClick = { FolderPicker.choose()?.let(vm::addFolder) },
+                            onClick = { pickerOpen = true },
                             primary = true,
                             icon = Icon.Folder,
                         )
@@ -160,6 +160,16 @@ fun LibraryScreen(vm: ScorpViewModel) {
                 )
             }
         }
+    }
+
+    if (pickerOpen) {
+        FolderPickerDialog(
+            onDismiss = { pickerOpen = false },
+            onSelect = { path ->
+                pickerOpen = false
+                vm.addFolder(path)
+            },
+        )
     }
 }
 
@@ -243,17 +253,5 @@ private fun TrackRow(
                 TransportIcon(icon = Icon.Queue, onClick = onQueue, size = 13.dp)
             }
         }
-    }
-}
-
-/** Native folder chooser. Kept in one place so no screen owns a dialog. */
-object FolderPicker {
-    fun choose(): String? {
-        System.setProperty("apple.awt.fileDialogForDirectories", "true")
-        val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose a music folder", java.awt.FileDialog.LOAD)
-        dialog.isMultipleMode = false
-        dialog.isVisible = true
-        val name = dialog.file ?: return null
-        return java.io.File(dialog.directory, name).absolutePath
     }
 }

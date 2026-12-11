@@ -105,30 +105,33 @@ fun Shell(vm: ScorpViewModel) {
 private fun NavRail(selected: Screen, onSelect: (Screen) -> Unit) {
     val palette = LocalScorp.current
 
-    Column(
-        Modifier
-            .width(92.dp)
-            .fillMaxHeight()
-            .background(palette.raised),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(26.dp))
-        Text(
-            text = "Scorp",
-            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = ScorpFonts.display),
-            color = palette.text,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "LOCAL PLAYER",
-            style = MaterialTheme.typography.labelSmall,
-            color = palette.faint,
-        )
-        Spacer(Modifier.height(30.dp))
+    Row(Modifier.fillMaxHeight()) {
+        Column(
+            Modifier
+                .width(126.dp)
+                .fillMaxHeight()
+                .background(palette.raised),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(28.dp))
+            Text(
+                text = "Scorp",
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = ScorpFonts.display),
+                color = palette.text,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "LOCAL PLAYER",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.faint,
+            )
+            Spacer(Modifier.height(30.dp))
 
-        Screen.entries.forEach { item ->
-            NavItem(item = item, selected = item == selected, onClick = { onSelect(item) })
+            Screen.entries.forEach { item ->
+                NavItem(item = item, selected = item == selected, onClick = { onSelect(item) })
+            }
         }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(palette.line))
     }
 }
 
@@ -146,7 +149,7 @@ private fun NavItem(item: Screen, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(48.dp)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand),
         verticalAlignment = Alignment.CenterVertically,
@@ -158,13 +161,13 @@ private fun NavItem(item: Screen, selected: Boolean, onClick: () -> Unit) {
                 .background(if (selected) palette.accent else Color.Transparent),
         )
         Row(
-            Modifier.padding(start = 18.dp),
+            Modifier.padding(start = 22.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
             ScorpIcon(
                 item.icon,
-                size = 16.dp,
+                size = 18.dp,
                 tint = if (selected) palette.accent else palette.muted.copy(alpha = alpha),
             )
             Text(

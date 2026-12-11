@@ -33,7 +33,7 @@ Labels are uppercase at 10px with 1.1px tracking. Body copy is never uppercase.
 
 ## Layout
 
-- 92px nav rail, content, 340px side panel, 84px transport bar.
+- 126px nav rail, content, 340px side panel, 84px transport bar.
 - Rows are 52px tall with the number in a fixed 38px column, so the eye can
   scan a column of titles without the numbers drifting.
 - Dividers are 1px at `line`; cards use 8px radius, controls 6px, pills 4px.

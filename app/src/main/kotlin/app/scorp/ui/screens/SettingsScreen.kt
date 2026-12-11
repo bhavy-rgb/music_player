@@ -34,6 +34,7 @@ import app.scorp.state.ScorpViewModel
 import app.scorp.ui.GhostButton
 import app.scorp.ui.Hairline
 import app.scorp.ui.Icon
+import app.scorp.ui.FolderPickerDialog
 import app.scorp.ui.KeyValueRow
 import app.scorp.ui.LocalScorp
 import app.scorp.ui.ScorpButton
@@ -46,6 +47,7 @@ fun SettingsScreen(vm: ScorpViewModel) {
     val settings by vm.settings.collectAsState()
     val playback by vm.playback.collectAsState()
     var clientId by remember(settings.spotifyClientId) { mutableStateOf(settings.spotifyClientId) }
+    var pickerOpen by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -110,7 +112,7 @@ fun SettingsScreen(vm: ScorpViewModel) {
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ScorpButton("Add folder", onClick = { FolderPicker.choose()?.let(vm::addFolder) }, icon = Icon.Folder)
+                ScorpButton("Add folder", onClick = { pickerOpen = true }, icon = Icon.Folder)
                 ScorpButton("Rescan", onClick = { vm.rescan() }, icon = Icon.Repeat)
                 GhostButton("Open data folder", onClick = { vm.openDataFolder() }, icon = Icon.Folder)
             }
@@ -147,9 +149,18 @@ fun SettingsScreen(vm: ScorpViewModel) {
             GhostButton("Forget saved tokens", onClick = { vm.disconnectSpotify() }, icon = Icon.Trash)
         }
 
+        SettingsSection(title = "Storage") {
+            Text(
+                "Settings, the library index and your encrypted Spotify tokens live in one folder inside your user profile. Scorp writes nowhere else.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+            )
+            Spacer(Modifier.height(10.dp))
+            ScorpButton("Open data folder", onClick = { vm.openDataFolder() }, icon = Icon.Folder)
+        }
+
         SettingsSection(title = "About") {
             KeyValueRow("Version", "1.0.0")
-            KeyValueRow("Data", AppPaths.dataDir().toString())
             KeyValueRow("Platform", "${AppPaths.osTag()}-${AppPaths.archTag()}")
             Spacer(Modifier.height(8.dp))
             Text(
@@ -160,6 +171,16 @@ fun SettingsScreen(vm: ScorpViewModel) {
         }
 
         Spacer(Modifier.height(40.dp))
+    }
+
+    if (pickerOpen) {
+        FolderPickerDialog(
+            onDismiss = { pickerOpen = false },
+            onSelect = { path ->
+                pickerOpen = false
+                vm.addFolder(path)
+            },
+        )
     }
 }
 
