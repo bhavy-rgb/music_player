@@ -115,7 +115,7 @@ fun ImportScreen(vm: ScorpViewModel, onOpenSettings: () -> Unit) {
                     ScorpTextField(
                         value = url,
                         onValueChange = { url = it },
-                        placeholder = "https://open.spotify.com/playlist/...",
+                        placeholder = "Paste a playlist link or a share link from the Spotify app",
                         modifier = Modifier.weight(1f),
                     )
                     ScorpButton(

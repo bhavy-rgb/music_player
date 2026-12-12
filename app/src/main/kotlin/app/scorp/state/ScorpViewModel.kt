@@ -296,8 +296,8 @@ class ScorpViewModel(private val scope: CoroutineScope) {
 
     fun importPlaylist(rawUrl: String) {
         if (_spotify.value.busy) return
-        if (SpotifyLinkParser.playlistId(rawUrl) == null) {
-            _notice.value = "Paste a Spotify playlist link, for example https://open.spotify.com/playlist/..."
+        if (SpotifyLinkParser.playlistId(rawUrl) == null && SpotifyLinkParser.shortLink(rawUrl) == null) {
+            _notice.value = "Paste a Spotify playlist link, or the share link the Spotify app gives you."
             return
         }
 

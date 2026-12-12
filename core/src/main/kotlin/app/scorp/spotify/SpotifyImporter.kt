@@ -17,7 +17,10 @@ import java.util.UUID
  * already has, or is kept as a reference with its provider link, so the app
  * never becomes a way to obtain audio it has no rights to.
  */
-class SpotifyImporter(private val api: SpotifyApi = SpotifyApi()) {
+class SpotifyImporter(
+    private val api: SpotifyApi = SpotifyApi(),
+    private val shortLinks: ShortLinkResolver = ShortLinkResolver(),
+) {
 
     suspend fun import(
         rawUrl: String,
@@ -25,8 +28,16 @@ class SpotifyImporter(private val api: SpotifyApi = SpotifyApi()) {
         library: List<Track>,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Playlist {
-        val playlistId = SpotifyLinkParser.playlistId(rawUrl)
-            ?: throw SpotifyAuthException("Paste a Spotify playlist link, for example https://open.spotify.com/playlist/...")
+        val directId = SpotifyLinkParser.playlistId(rawUrl)
+        val playlistId = directId
+            ?: SpotifyLinkParser.shortLink(rawUrl)?.let { short ->
+                val resolved = shortLinks.resolve(short)
+                    ?: throw SpotifyAuthException("That share link could not be opened. Copy the link again from Spotify.")
+                SpotifyLinkParser.playlistId(resolved)
+            }
+            ?: throw SpotifyAuthException(
+                "Paste a Spotify playlist link, for example https://open.spotify.com/playlist/...",
+            )
 
         val provider = api.playlist(tokens, playlistId)
         val items = mutableListOf<PlaylistItem>()

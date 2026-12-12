@@ -41,6 +41,24 @@ class InputValidationTest {
         assertNull(SpotifyLinkParser.playlistId("https://example.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
         assertNull(SpotifyLinkParser.playlistId("https://open.spotify.com/track/abc"))
     }
+
+    @Test
+    fun `international paths and query strings parse`() {
+        assertEquals(
+            "37i9dQZF1DXcBWIGoYBM5M",
+            SpotifyLinkParser.playlistId("https://open.spotify.com/intl-de/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc&pt=x"),
+        )
+    }
+
+    @Test
+    fun `share links are recognised but carry no id`() {
+        assertEquals("https://spotify.link/abc123", SpotifyLinkParser.shortLink("https://spotify.link/abc123"))
+        assertEquals("https://spoti.fi/abc", SpotifyLinkParser.shortLink("https://spoti.fi/abc"))
+        assertNull(SpotifyLinkParser.playlistId("https://spotify.link/abc123"))
+        assertNull(SpotifyLinkParser.shortLink("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
+        assertNull(SpotifyLinkParser.shortLink("http://spotify.link/abc123"))
+        assertNull(SpotifyLinkParser.shortLink("javascript:alert(1)"))
+    }
 }
 
 class PkceTest {

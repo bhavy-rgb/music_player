@@ -69,6 +69,9 @@ object SpotifyLinkParser {
     private val URI_ID = Regex("""^spotify:playlist:([A-Za-z0-9]+)$""")
     private val BARE_ID = Regex("""^[A-Za-z0-9]{22}$""")
 
+    /** Hosts the mobile Share sheet hands out. They redirect to open.spotify.com. */
+    private val SHORT_HOSTS = setOf("spotify.link", "spoti.fi")
+
     fun playlistId(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         val value = raw.trim()
@@ -81,5 +84,18 @@ object SpotifyLinkParser {
         val uri = runCatching { URI(normalised) }.getOrNull() ?: return null
         if (!uri.host.equals("open.spotify.com", ignoreCase = true)) return null
         return URL_ID.find(normalised)?.groupValues?.get(1)
+    }
+
+    /**
+     * True for the short links the Spotify app shares on phones. They carry no
+     * playlist id, so they have to be followed before they can be parsed.
+     */
+    fun shortLink(raw: String?): String? {
+        if (raw.isNullOrBlank() || raw.length > 2048) return null
+        val normalised = if (raw.startsWith("http")) raw.trim() else "https://${raw.trim()}"
+        val uri = runCatching { URI(normalised) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        val host = uri.host?.lowercase() ?: return null
+        return if (host in SHORT_HOSTS) uri.toString() else null
     }
 }
