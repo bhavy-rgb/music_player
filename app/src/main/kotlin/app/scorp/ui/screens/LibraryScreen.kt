@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,9 @@ import app.scorp.state.ScorpViewModel
 import app.scorp.theme.ScorpFonts
 import app.scorp.ui.EmptyState
 import app.scorp.ui.FolderPickerDialog
+import app.scorp.ui.backdrop.BackdropMood
+import app.scorp.ui.backdrop.CinematicBackdrop
+import app.scorp.ui.backdrop.rememberLandingProgress
 import app.scorp.ui.GhostButton
 import app.scorp.ui.Hairline
 import app.scorp.ui.Icon
@@ -88,7 +92,29 @@ fun LibraryScreen(vm: ScorpViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 28.dp)) {
+    val landing = rememberLandingProgress(
+        target = 1f,
+        durationMs = 4_400,
+        reducedMotion = settings.reducedMotion,
+    )
+    val contentAlpha = (landing * 4f).coerceIn(0f, 1f)
+
+    Box(Modifier.fillMaxSize()) {
+        CinematicBackdrop(
+            progress = landing,
+            mood = BackdropMood.Home,
+            modifier = Modifier.fillMaxWidth().height(360.dp).align(Alignment.TopCenter),
+        )
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = contentAlpha
+                translationY = (1f - contentAlpha) * 18f
+            }
+            .padding(horizontal = 36.dp, vertical = 28.dp),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Library", style = MaterialTheme.typography.displaySmall, color = palette.text)
@@ -160,6 +186,8 @@ fun LibraryScreen(vm: ScorpViewModel) {
                 )
             }
         }
+    }
+
     }
 
     if (pickerOpen) {

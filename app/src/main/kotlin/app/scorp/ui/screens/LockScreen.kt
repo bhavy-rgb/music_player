@@ -43,6 +43,9 @@ import app.scorp.ui.LocalScorp
 import app.scorp.ui.ScorpButton
 import app.scorp.ui.ScorpTextField
 import app.scorp.ui.SectionLabel
+import app.scorp.ui.backdrop.BackdropMood
+import app.scorp.ui.backdrop.CinematicBackdrop
+import app.scorp.ui.backdrop.rememberLandingProgress
 
 /**
  * The door.
@@ -55,6 +58,12 @@ import app.scorp.ui.SectionLabel
 fun LockScreen(vm: ScorpViewModel) {
     val palette = LocalScorp.current
     val session by vm.session.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val landing = rememberLandingProgress(
+        target = 0.34f,
+        durationMs = 5_200,
+        reducedMotion = settings.reducedMotion,
+    )
 
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -68,12 +77,15 @@ fun LockScreen(vm: ScorpViewModel) {
     var fromAddress by remember { mutableStateOf("") }
     var security by remember { mutableStateOf(MailSecurity.STARTTLS) }
 
-    Row(Modifier.fillMaxSize().background(palette.base)) {
+    Box(Modifier.fillMaxSize().background(palette.base)) {
+        CinematicBackdrop(progress = landing, mood = BackdropMood.Login)
+
+    Row(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .width(360.dp)
                 .fillMaxHeight()
-                .background(palette.raised)
+                .background(palette.raised.copy(alpha = 0.88f))
                 .padding(horizontal = 34.dp, vertical = 40.dp),
         ) {
             Text(
@@ -195,6 +207,7 @@ fun LockScreen(vm: ScorpViewModel) {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = palette.alert)
             }
         }
+    }
     }
 }
 

@@ -42,6 +42,31 @@ mailed to that address every time the app is unlocked. There is no Scorp server.
 Codes last five minutes, allow five attempts, and are rate limited to five per
 hour.
 
+## Landing backdrop
+
+The lock screen and the library open on a slow camera move: 184 WebP frames cut
+from a 12-second clip, played once as the app settles, then held.
+
+```
+video.mp4  ──ffmpeg──▶  184 × WebP (640×360, q48, 15fps)  ──pack──▶  backdrop.bin (3.5 MB)
+```
+
+Regenerate it from any clip:
+
+```bash
+./scripts/make-backdrop.sh hero.mp4
+```
+
+The frames live compressed in memory and are decoded into a 48-frame LRU cache,
+with the animation prefetching ahead of the playhead. Decoding all 184 up front
+would cost about 170 MB and compete with the audio engine, so the cache keeps a
+window around the current frame instead. The first frame is decoded eagerly, so
+the first paint is never empty.
+
+`Landing.frameFor` maps progress through four phases (hold in the fog, lift,
+plan across, dive) rather than one linear sweep, because a linear map reads as a
+slideshow and a phased one reads as a camera.
+
 ## Requirements
 
 | | |
