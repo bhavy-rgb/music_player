@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +76,7 @@ fun ScorpButton(
     val palette = LocalScorp.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
 
     val background = when {
         !enabled -> palette.raised
@@ -92,7 +94,15 @@ fun ScorpButton(
         modifier = modifier
             .height(34.dp)
             .background(background, RoundedCornerShape(6.dp))
-            .border(1.dp, if (primary) Color.Transparent else palette.line, RoundedCornerShape(6.dp))
+            .border(
+                1.dp,
+                when {
+                    focused -> palette.text
+                    primary -> Color.Transparent
+                    else -> palette.line
+                },
+                RoundedCornerShape(6.dp),
+            )
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .padding(horizontal = 14.dp),
@@ -115,11 +125,17 @@ fun GhostButton(
     val palette = LocalScorp.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
 
     Row(
         modifier = modifier
             .height(28.dp)
-            .background(if (hovered) palette.overlay else Color.Transparent, RoundedCornerShape(5.dp))
+            .background(if (hovered || focused) palette.overlay else Color.Transparent, RoundedCornerShape(5.dp))
+            .border(
+                1.dp,
+                if (focused) palette.accent else Color.Transparent,
+                RoundedCornerShape(5.dp),
+            )
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .padding(horizontal = 8.dp),

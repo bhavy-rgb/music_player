@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.scorp.queue.RepeatMode
@@ -178,6 +181,22 @@ private fun NowPlaying(hasTrack: Boolean, title: String, artist: String) {
     }
 }
 
+private fun Icon.label(): String = when (this) {
+    Icon.Play -> "Play"
+    Icon.Pause -> "Pause"
+    Icon.Next -> "Next track"
+    Icon.Previous -> "Previous track"
+    Icon.Shuffle -> "Shuffle"
+    Icon.Repeat -> "Repeat"
+    Icon.RepeatOne -> "Repeat one"
+    Icon.Queue -> "Queue"
+    Icon.Lyrics -> "Lyrics"
+    Icon.Volume -> "Volume"
+    Icon.Mute -> "Muted"
+    Icon.Close -> "Close"
+    else -> name
+}
+
 @Composable
 fun TransportIcon(
     icon: Icon,
@@ -189,6 +208,7 @@ fun TransportIcon(
     val palette = LocalScorp.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
 
     val tint = when {
         !enabled -> palette.faint
@@ -202,7 +222,13 @@ fun TransportIcon(
             .size(32.dp)
             .background(if (hovered) palette.overlay else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(5.dp))
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
-            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default),
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+            .border(
+                1.dp,
+                if (focused) palette.accent else androidx.compose.ui.graphics.Color.Transparent,
+                RoundedCornerShape(5.dp),
+            )
+            .semantics { contentDescription = icon.label() },
         contentAlignment = Alignment.Center,
     ) {
         ScorpIcon(icon, size = size, tint = tint)

@@ -52,6 +52,34 @@ Entrances decelerate, exits accelerate. Reduced motion sets every duration to
 zero rather than swapping animations, so nothing moves for users who asked for
 stillness.
 
+## Access and keyboard
+
+Contrast is measured, not eyeballed, against the background each token sits on:
+
+| Token | On base | On raised |
+| --- | --- | --- |
+| text `#EDE8DF` | 15.8:1 | 14.8:1 |
+| muted `#9A948A` | 6.4:1 | 6.0:1 |
+| faint `#8F897F` | 5.6:1 | 5.2:1 |
+
+The light theme mirrors this: text 15.6:1, muted 5.3:1, faint 5.0:1. Every value
+clears 4.5:1, including the 12px metadata that used to sit at 3.4:1.
+
+Keyboard is a first-class input:
+
+| Key | Action |
+| --- | --- |
+| Space | play or pause |
+| Ctrl + Right | next track |
+| Ctrl + Left | previous track |
+| Escape | close the queue or lyrics panel |
+
+The handler runs after focused children, so typing a space in the search field
+types a space. Focus is drawn: buttons and nav items take a 1dp accent outline
+when focused, because the app had removed the default indication to keep the
+hover state quiet. Icon-only controls carry a content description, so they are
+not unnamed to assistive tools.
+
 ## Deliberate omissions
 
 No emoji, no gradients, no drop shadows, no glassmorphism, no bento grid, no

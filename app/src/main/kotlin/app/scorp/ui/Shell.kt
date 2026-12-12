@@ -7,8 +7,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,10 +22,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +36,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -60,7 +74,19 @@ fun Shell(vm: ScorpViewModel, initialScreen: Screen = Screen.Library) {
     val palette = LocalScorp.current
     val settings by vm.settings.collectAsState()
 
-    Column(Modifier.fillMaxSize().background(palette.base)) {
+    // Keyboard first: the pointer is optional here, and a player that needs a
+    // mouse to pause is a worse player.
+    val rootFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { rootFocus.requestFocus() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(palette.base)
+            .focusRequester(rootFocus)
+            .focusable()
+            .onKeyEvent { event -> shortcut(event, vm) { panel = SidePanel.None } },
+    ) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             NavRail(selected = screen, onSelect = { screen = it })
 
@@ -98,6 +124,21 @@ fun Shell(vm: ScorpViewModel, initialScreen: Screen = Screen.Library) {
             onToggleLyrics = { panel = if (panel == SidePanel.Lyrics) SidePanel.None else SidePanel.Lyrics },
             activePanel = panel,
         )
+    }
+}
+
+/**
+ * Space to play or pause, ctrl with the arrows to skip, escape to close a panel.
+ * Text fields keep their own keys because this handler runs after them.
+ */
+private fun shortcut(event: KeyEvent, vm: ScorpViewModel, closePanel: () -> Unit): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    return when {
+        event.key == Key.Spacebar -> { vm.togglePlay(); true }
+        event.isCtrlPressed && event.key == Key.DirectionRight -> { vm.next(); true }
+        event.isCtrlPressed && event.key == Key.DirectionLeft -> { vm.previous(); true }
+        event.key == Key.Escape -> { closePanel(); true }
+        else -> false
     }
 }
 
@@ -140,6 +181,7 @@ private fun NavItem(item: Screen, selected: Boolean, onClick: () -> Unit) {
     val palette = LocalScorp.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
     val alpha by animateFloatAsState(
         targetValue = if (selected || hovered) 1f else 0.62f,
         animationSpec = Motion.quick(false),
@@ -151,7 +193,14 @@ private fun NavItem(item: Screen, selected: Boolean, onClick: () -> Unit) {
             .fillMaxWidth()
             .height(48.dp)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .pointerHoverIcon(PointerIcon.Hand),
+            .pointerHoverIcon(PointerIcon.Hand)
+            .then(
+                if (focused) {
+                    Modifier.border(1.dp, palette.accent, RoundedCornerShape(4.dp))
+                } else {
+                    Modifier
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
