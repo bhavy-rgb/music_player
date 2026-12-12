@@ -35,11 +35,14 @@ object AppPaths {
     }
 
     fun settingsFile(): Path = dataDir().resolve("settings.json")
+    fun accountFile(): Path = dataDir().resolve("account.json")
+    fun otpFile(): Path = dataDir().resolve("otp.json")
     fun libraryFile(): Path = dataDir().resolve("library.json")
     fun playlistsFile(): Path = dataDir().resolve("playlists.json")
     fun lyricsDir(): Path = Files.createDirectories(dataDir().resolve("lyrics"))
-    fun vaultKeyFile(): Path = dataDir().resolve("vault.key")
     fun vaultDataFile(): Path = dataDir().resolve("vault.bin")
+    fun mailKeyFile(): Path = dataDir().resolve("mail.key")
+    fun mailSecretFile(): Path = dataDir().resolve("mail.bin")
     fun logFile(): Path = dataDir().resolve("scorp.log")
 
     fun osTag(): String = when {

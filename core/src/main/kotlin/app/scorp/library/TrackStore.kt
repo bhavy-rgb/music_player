@@ -2,6 +2,7 @@ package app.scorp.library
 
 import app.scorp.model.Playlist
 import app.scorp.model.Track
+import app.scorp.security.EncryptedFile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -32,6 +33,7 @@ data class PlaylistFile(
 class TrackStore(
     private val libraryPath: Path,
     private val playlistsPath: Path,
+    private val key: javax.crypto.SecretKey? = null,
 ) {
 
     private val json = Json {
@@ -51,13 +53,24 @@ class TrackStore(
     private inline fun <reified T> read(path: Path, fallback: T): T {
         if (!Files.exists(path)) return fallback
         return try {
-            json.decodeFromString<T>(Files.readString(path))
+            val text = if (key != null && EncryptedFile.isEncrypted(path)) {
+                EncryptedFile.read(path, key)?.toString(Charsets.UTF_8)
+            } else {
+                Files.readString(path)
+            }
+            if (text == null) fallback else json.decodeFromString<T>(text)
         } catch (_: Exception) {
             fallback
         }
     }
 
     private fun write(path: Path, content: String) {
+        if (key != null) {
+            // Everything the library knows is encrypted under the account key,
+            // so the index is as private as the password that opens it.
+            EncryptedFile.write(path, content.toByteArray(Charsets.UTF_8), key)
+            return
+        }
         Files.createDirectories(path.parent)
         val temp = path.resolveSibling("${path.fileName}.tmp")
         Files.writeString(temp, content)

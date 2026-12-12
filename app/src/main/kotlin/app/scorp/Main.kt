@@ -10,9 +10,11 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.scorp.settings.ThemeMode
+import app.scorp.state.SessionStage
 import app.scorp.state.ScorpViewModel
 import app.scorp.theme.ScorpTheme
 import app.scorp.ui.Shell
+import app.scorp.ui.screens.LockScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,10 +39,15 @@ fun main() = application {
         DisposableEffect(Unit) { onDispose { vm.close() } }
 
         val settings by vm.settings.collectAsState()
+        val session by vm.session.collectAsState()
         val dark = settings.theme != ThemeMode.LIGHT
 
         ScorpTheme(dark = dark) {
-            Shell(vm)
+            if (session.stage == SessionStage.UNLOCKED) {
+                Shell(vm)
+            } else {
+                LockScreen(vm)
+            }
         }
     }
 }

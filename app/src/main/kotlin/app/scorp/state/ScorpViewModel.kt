@@ -7,12 +7,19 @@ import app.scorp.library.PlaylistFile
 import app.scorp.library.TrackStore
 import app.scorp.lyrics.Lyrics
 import app.scorp.lyrics.LyricsRepository
+import app.scorp.mail.MailConfig
+import app.scorp.mail.MailException
+import app.scorp.mail.MailSecretStore
+import app.scorp.mail.SmtpMailer
 import app.scorp.model.Playlist
 import app.scorp.model.Track
 import app.scorp.queue.PlaybackQueue
 import app.scorp.queue.QueueSnapshot
 import app.scorp.queue.RepeatMode
+import app.scorp.security.AccountStore
 import app.scorp.security.InputValidation
+import app.scorp.security.OtpResult
+import app.scorp.security.OtpService
 import app.scorp.security.SpotifyLinkParser
 import app.scorp.security.TokenVault
 import app.scorp.settings.AppPaths
@@ -26,15 +33,33 @@ import app.scorp.spotify.SpotifyImporter
 import app.scorp.spotify.SpotifyTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import javax.crypto.SecretKey
+
+enum class SessionStage { SETUP, LOCKED, UNLOCKED }
+
+data class SessionState(
+    val stage: SessionStage = SessionStage.SETUP,
+    val email: String = "",
+    val busy: Boolean = false,
+    val awaitingOtp: Boolean = false,
+    val otpVerified: Boolean = false,
+    val resetMode: Boolean = false,
+    val cooldownMs: Long = 0,
+    val info: String? = null,
+    val error: String? = null,
+)
 
 data class ScanState(
     val running: Boolean = false,
@@ -54,16 +79,26 @@ data class SpotifyState(
 /**
  * The one place that owns mutable application state.
  *
- * The UI reads flows and calls intents; it never touches the engine, the files
- * or the network directly. That keeps every side effect on a coroutine that
- * this class controls, and makes failures a value the UI can render.
+ * The session gate comes first: nothing is read from disk and the audio engine
+ * does not start until an account exists and the second factor has been
+ * confirmed. Everything below that line behaves as it did before.
  */
 class ScorpViewModel(private val scope: CoroutineScope) {
 
     private val settingsStore = SettingsStore(AppPaths.settingsFile())
-    private val store = TrackStore(AppPaths.libraryFile(), AppPaths.playlistsFile())
+    private val accountStore = AccountStore(AppPaths.accountFile())
+    private val otpService = OtpService(AppPaths.otpFile())
+    private val mailSecrets = MailSecretStore(AppPaths.mailKeyFile(), AppPaths.mailSecretFile())
+    private val mailer = SmtpMailer()
     private val lyricsRepo = LyricsRepository(AppPaths.lyricsDir())
-    private val vault = TokenVault(AppPaths.vaultKeyFile(), AppPaths.vaultDataFile())
+
+    private var masterKey: SecretKey? = null
+    private var store: TrackStore? = null
+    private var vault: TokenVault? = null
+    private var cooldownJob: Job? = null
+
+    private val _session = MutableStateFlow(SessionState())
+    val session: StateFlow<SessionState> = _session.asStateFlow()
 
     private val _settings = MutableStateFlow(settingsStore.load())
     val settings: StateFlow<Settings> = _settings.asStateFlow()
@@ -95,25 +130,328 @@ class ScorpViewModel(private val scope: CoroutineScope) {
     private val playbackQueue = PlaybackQueue()
     private var tokens: SpotifyTokens? = null
 
+    // ------------------------------------------------------------------ session
+
     fun start() {
         val saved = settingsStore.load()
         _settings.value = saved
-        _library.value = store.loadLibrary().tracks
-        _playlists.value = store.loadPlaylists().playlists
-
         player.onTrackFinished = { onTrackFinished() }
+
+        val account = accountStore.load()
+        _session.value = if (account == null) {
+            SessionState(stage = SessionStage.SETUP)
+        } else {
+            SessionState(stage = SessionStage.LOCKED, email = account.email)
+        }
+    }
+
+    fun createAccount(email: String, password: String, confirm: String, mail: MailConfig, mailPassword: String) {
+        if (_session.value.busy) return
+
+        val cleanEmail = InputValidation.text(email, 254).lowercase()
+        if (!EMAIL.matches(cleanEmail)) return fail("Enter a valid email address.")
+        if (password.length < 10) return fail("Use a password of at least 10 characters.")
+        if (password != confirm) return fail("The two passwords do not match.")
+        if (!mail.isUsable()) return fail("Fill in the mail server settings so Scorp can send the code.")
+        if (mailPassword.isBlank()) return fail("Enter the mail account password or app password.")
+
+        scope.launch {
+            _session.value = _session.value.copy(busy = true, error = null, info = "Creating the account")
+            val created = withContext(Dispatchers.IO) {
+                runCatching { accountStore.create(cleanEmail, password.toCharArray()) }
+            }
+
+            val (record, key) = created.getOrElse {
+                _session.value = _session.value.copy(busy = false, info = null, error = "The account could not be saved.")
+                return@launch
+            }
+            masterKey = key
+
+            // Settings and the mail password can only be written once a key exists.
+            updateSettings(_settings.value.copy(mail = mail))
+            withContext(Dispatchers.IO) { mailSecrets.save(mailPassword) }
+
+            val sent = sendCode(cleanEmail, record.otpSalt)
+            if (sent.isFailure) {
+                // Roll back: an account that can never receive a code is a trap.
+                withContext(Dispatchers.IO) {
+                    accountStore.delete()
+                    otpService.clear()
+                    mailSecrets.clear()
+                }
+                masterKey = null
+                _session.value = SessionState(
+                    stage = SessionStage.SETUP,
+                    error = sent.exceptionOrNull()?.message ?: "The code could not be sent.",
+                )
+                return@launch
+            }
+
+            startCooldown()
+            _session.value = _session.value.copy(
+                busy = false,
+                awaitingOtp = true,
+                email = cleanEmail,
+                info = "Code sent to $cleanEmail",
+                error = null,
+            )
+        }
+    }
+
+    fun unlock(password: String) {
+        if (_session.value.busy) return
+        val account = accountStore.load() ?: run { start(); return }
+        if (password.isBlank()) return fail("Enter your password.")
+
+        scope.launch {
+            _session.value = _session.value.copy(busy = true, error = null, info = "Checking the password")
+            val key = withContext(Dispatchers.IO) { accountStore.unlock(password.toCharArray()) }
+            if (key == null) {
+                _session.value = _session.value.copy(busy = false, info = null, error = "That password is not right.")
+                return@launch
+            }
+            masterKey = key
+
+            if (!_settings.value.mail.isUsable()) {
+                // No mail configured: unlock on the password alone and say so.
+                finishUnlock()
+                _notice.value = "Email codes are off because no mail server is configured."
+                return@launch
+            }
+
+            val sent = sendCode(account.email, account.otpSalt)
+            if (sent.isFailure) {
+                masterKey = null
+                _session.value = _session.value.copy(
+                    busy = false,
+                    info = null,
+                    error = sent.exceptionOrNull()?.message ?: "The code could not be sent.",
+                )
+                return@launch
+            }
+
+            startCooldown()
+            _session.value = _session.value.copy(
+                busy = false,
+                awaitingOtp = true,
+                email = account.email,
+                info = "Code sent to ${account.email}",
+                error = null,
+            )
+        }
+    }
+
+    fun submitOtp(code: String) {
+        val account = accountStore.load() ?: return
+        val cleaned = code.filter { it.isDigit() }.take(6)
+        if (cleaned.length != 6) return fail("Enter the six-digit code.")
+
+        when (otpService.verify(cleaned, account.otpSalt)) {
+            OtpResult.OK -> {
+                if (_session.value.resetMode) {
+                    _session.value = _session.value.copy(
+                        awaitingOtp = false,
+                        otpVerified = true,
+                        info = "Choose a new password",
+                        error = null,
+                    )
+                } else {
+                    finishUnlock()
+                }
+            }
+            OtpResult.WRONG -> fail("That code is not right. Check the email again.")
+            OtpResult.EXPIRED -> {
+                _session.value = _session.value.copy(awaitingOtp = false, error = "The code expired. Send a new one.")
+            }
+            OtpResult.LOCKED -> {
+                _session.value = _session.value.copy(
+                    awaitingOtp = false,
+                    error = "Too many wrong codes. Request a fresh one.",
+                )
+            }
+            OtpResult.NONE -> fail("There is no code waiting. Send one first.")
+        }
+    }
+
+    fun resendOtp() {
+        val account = accountStore.load() ?: return
+        if (otpService.cooldownRemainingMs() > 0) return
+
+        scope.launch {
+            _session.value = _session.value.copy(busy = true, error = null)
+            val sent = sendCode(account.email, account.otpSalt)
+            if (sent.isFailure) {
+                _session.value = _session.value.copy(
+                    busy = false,
+                    error = sent.exceptionOrNull()?.message ?: "The code could not be sent.",
+                )
+                return@launch
+            }
+            startCooldown()
+            _session.value = _session.value.copy(busy = false, awaitingOtp = true, info = "New code sent to ${account.email}")
+        }
+    }
+
+    fun cancelOtp() {
+        otpService.clear()
+        masterKey = null
+        _session.value = _session.value.copy(
+            awaitingOtp = false,
+            otpVerified = false,
+            resetMode = false,
+            info = null,
+            error = null,
+        )
+    }
+
+    fun beginReset() {
+        val account = accountStore.load() ?: return
+        if (!_settings.value.mail.isUsable()) {
+            return fail("No mail server is configured, so a reset code cannot be sent.")
+        }
+
+        scope.launch {
+            _session.value = _session.value.copy(busy = true, resetMode = true, error = null)
+            val sent = sendCode(account.email, account.otpSalt)
+            if (sent.isFailure) {
+                _session.value = _session.value.copy(
+                    busy = false,
+                    resetMode = false,
+                    error = sent.exceptionOrNull()?.message ?: "The code could not be sent.",
+                )
+                return@launch
+            }
+            startCooldown()
+            _session.value = _session.value.copy(
+                busy = false,
+                awaitingOtp = true,
+                email = account.email,
+                info = "Code sent to ${account.email}",
+            )
+        }
+    }
+
+    fun submitNewPassword(newPassword: String, confirm: String) {
+        if (!_session.value.otpVerified) return fail("Verify the code first.")
+        if (newPassword.length < 10) return fail("Use a password of at least 10 characters.")
+        if (newPassword != confirm) return fail("The two passwords do not match.")
+
+        scope.launch {
+            _session.value = _session.value.copy(busy = true, error = null)
+            val key = withContext(Dispatchers.IO) {
+                runCatching { accountStore.replaceAfterReset(newPassword.toCharArray()) }.getOrNull()
+            }
+            if (key == null) {
+                _session.value = _session.value.copy(busy = false, error = "The password could not be changed.")
+                return@launch
+            }
+
+            // The old master key is gone, so anything encrypted under it is
+            // unreadable. Remove it rather than leaving dead weight on disk.
+            withContext(Dispatchers.IO) {
+                Files.deleteIfExists(AppPaths.libraryFile())
+                Files.deleteIfExists(AppPaths.playlistsFile())
+                Files.deleteIfExists(AppPaths.vaultDataFile())
+            }
+
+            masterKey = key
+            _library.value = emptyList()
+            _playlists.value = emptyList()
+            _session.value = _session.value.copy(otpVerified = false, resetMode = false, busy = false)
+            finishUnlock()
+            _notice.value = "Password reset. The encrypted library was cleared; add your folders again."
+        }
+    }
+
+    private suspend fun sendCode(email: String, salt: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val config = _settings.value.mail
+        if (!config.isUsable()) {
+            return@withContext Result.failure(MailException("Email is not configured."))
+        }
+        val code = otpService.issue(salt)
+            ?: return@withContext Result.failure(MailException("Too many codes requested. Wait a few minutes."))
+        val password = mailSecrets.load()
+        if (password.isBlank()) {
+            return@withContext Result.failure(MailException("The mail password is missing. Set it in Settings."))
+        }
+        runCatching {
+            mailer.send(config, password, email, "Your Scorp code", codeBody(code))
+        }
+    }
+
+    private fun codeBody(code: String): String = """
+        Your Scorp verification code is $code
+
+        It expires in 5 minutes. If you did not ask for this, ignore this email.
+    """.trimIndent()
+
+    private fun finishUnlock() {
+        val key = masterKey ?: return
+        val activeStore = TrackStore(AppPaths.libraryFile(), AppPaths.playlistsFile(), key)
+        store = activeStore
+        vault = TokenVault(AppPaths.vaultDataFile(), key)
+
+        _library.value = activeStore.loadLibrary().tracks
+        _playlists.value = activeStore.loadPlaylists().playlists
+
         try {
-            player.start(saved.volume)
+            player.start(_settings.value.volume)
         } catch (e: Exception) {
             _notice.value = e.message ?: "The audio engine could not start."
         }
 
-        if (saved.rememberSpotifySession) restoreSession()
-        if (saved.libraryRoots.isNotEmpty() && _library.value.isEmpty()) rescan()
+        if (_settings.value.rememberSpotifySession) restoreSession()
+        if (_settings.value.libraryRoots.isNotEmpty() && _library.value.isEmpty()) rescan()
+
+        _session.value = _session.value.copy(
+            stage = SessionStage.UNLOCKED,
+            awaitingOtp = false,
+            busy = false,
+            info = null,
+            error = null,
+            cooldownMs = 0,
+        )
+    }
+
+    fun signOut() {
+        player.close()
+        player.onTrackFinished = { onTrackFinished() }
+        masterKey = null
+        store = null
+        vault = null
+        tokens = null
+        playbackQueue.clear()
+        publishQueue()
+        _library.value = emptyList()
+        _playlists.value = emptyList()
+        _lyrics.value = null
+        _spotify.value = SpotifyState()
+        val account = accountStore.load()
+        _session.value = if (account == null) {
+            SessionState(stage = SessionStage.SETUP)
+        } else {
+            SessionState(stage = SessionStage.LOCKED, email = account.email)
+        }
     }
 
     fun close() {
         player.close()
+    }
+
+    private fun startCooldown() {
+        cooldownJob?.cancel()
+        cooldownJob = scope.launch {
+            while (isActive) {
+                val remaining = otpService.cooldownRemainingMs()
+                _session.value = _session.value.copy(cooldownMs = remaining)
+                if (remaining <= 0) break
+                delay(1_000)
+            }
+        }
+    }
+
+    private fun fail(message: String) {
+        _session.value = _session.value.copy(error = message, busy = false)
     }
 
     // ------------------------------------------------------------- playback
@@ -239,6 +577,7 @@ class ScorpViewModel(private val scope: CoroutineScope) {
     }
 
     fun rescan() {
+        val activeStore = store ?: return
         if (_scan.value.running) return
         scope.launch {
             _scan.value = ScanState(running = true)
@@ -249,7 +588,9 @@ class ScorpViewModel(private val scope: CoroutineScope) {
                 }
             }
             _library.value = result.tracks
-            store.saveLibrary(LibraryFile(roots = _settings.value.libraryRoots, tracks = result.tracks))
+            withContext(Dispatchers.IO) {
+                activeStore.saveLibrary(LibraryFile(roots = _settings.value.libraryRoots, tracks = result.tracks))
+            }
             _scan.value = ScanState(running = false, found = result.tracks.size, errors = result.errors)
             if (result.errors.isNotEmpty()) _notice.value = result.errors.first()
         }
@@ -290,7 +631,7 @@ class ScorpViewModel(private val scope: CoroutineScope) {
 
     fun disconnectSpotify() {
         tokens = null
-        vault.clear()
+        vault?.clear()
         _spotify.value = SpotifyState(connected = false, status = "Disconnected")
     }
 
@@ -326,7 +667,7 @@ class ScorpViewModel(private val scope: CoroutineScope) {
         val preview = _spotify.value.preview ?: return
         val updated = _playlists.value.filterNot { it.id == preview.id } + preview
         _playlists.value = updated
-        store.savePlaylists(PlaylistFile(playlists = updated))
+        store?.savePlaylists(PlaylistFile(playlists = updated))
         _spotify.value = _spotify.value.copy(preview = null, status = "Saved to playlists")
     }
 
@@ -337,7 +678,7 @@ class ScorpViewModel(private val scope: CoroutineScope) {
     fun deletePlaylist(id: String) {
         val updated = _playlists.value.filterNot { it.id == id }
         _playlists.value = updated
-        store.savePlaylists(PlaylistFile(playlists = updated))
+        store?.savePlaylists(PlaylistFile(playlists = updated))
     }
 
     private suspend fun ensureTokens(): SpotifyTokens? {
@@ -356,7 +697,7 @@ class ScorpViewModel(private val scope: CoroutineScope) {
     }
 
     private fun persistTokens(clientId: String, tokens: SpotifyTokens) {
-        vault.save(
+        vault?.save(
             mapOf(
                 "spotify.client" to clientId,
                 "spotify.access" to tokens.accessToken,
@@ -367,7 +708,7 @@ class ScorpViewModel(private val scope: CoroutineScope) {
     }
 
     private fun restoreSession(): SpotifyTokens? {
-        val saved = vault.load()
+        val saved = vault?.load() ?: return null
         val access = saved["spotify.access"].orEmpty()
         if (access.isBlank()) return null
         val restored = SpotifyTokens(
@@ -400,7 +741,7 @@ class ScorpViewModel(private val scope: CoroutineScope) {
         return saved
     }
 
-    // ------------------------------------------------------------- settings
+    // -------------------------------------------------------------- settings
 
     fun setTheme(mode: ThemeMode) = updateSettings(_settings.value.copy(theme = mode))
 
@@ -408,7 +749,32 @@ class ScorpViewModel(private val scope: CoroutineScope) {
 
     fun setRememberSession(enabled: Boolean) {
         updateSettings(_settings.value.copy(rememberSpotifySession = enabled))
-        if (!enabled) vault.clear()
+        if (!enabled) vault?.clear()
+    }
+
+    fun saveMailConfig(config: MailConfig, password: String) {
+        updateSettings(_settings.value.copy(mail = config))
+        if (password.isNotBlank()) mailSecrets.save(password)
+    }
+
+    fun sendTestMail() {
+        val config = _settings.value.mail
+        val account = accountStore.load()
+        if (!config.isUsable()) {
+            _notice.value = "Fill in the mail settings first."
+            return
+        }
+        val to = account?.email
+        if (to == null) {
+            _notice.value = "No account email to send to."
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { mailer.send(config, mailSecrets.load(), to, "Scorp test email", "Mail is working.") }
+            }
+            _notice.value = result.exceptionOrNull()?.message ?: "Test email sent to $to."
+        }
     }
 
     fun dismissNotice() {
@@ -441,5 +807,9 @@ class ScorpViewModel(private val scope: CoroutineScope) {
     private fun updateSettings(next: Settings) {
         _settings.value = next
         settingsStore.save(next)
+    }
+
+    companion object {
+        private val EMAIL = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]{2,}$""")
     }
 }

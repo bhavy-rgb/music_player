@@ -149,6 +149,23 @@ fun SettingsScreen(vm: ScorpViewModel) {
             GhostButton("Forget saved tokens", onClick = { vm.disconnectSpotify() }, icon = Icon.Trash)
         }
 
+        SettingsSection(title = "Email codes") {
+            MailSettings(vm)
+        }
+
+        SettingsSection(title = "Account") {
+            KeyValueRow("Signed in as", settings.let { _ -> accountEmail(vm) })
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ScorpButton("Sign out", onClick = { vm.signOut() }, icon = Icon.Close)
+            }
+            Text(
+                "Signing out locks Scorp and clears the decrypted library from memory. The files on disk stay encrypted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.faint,
+            )
+        }
+
         SettingsSection(title = "Storage") {
             Text(
                 "Settings, the library index and your encrypted Spotify tokens live in one folder inside your user profile. Scorp writes nowhere else.",
@@ -200,6 +217,80 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
         ) {
             content()
         }
+    }
+}
+
+@Composable
+private fun accountEmail(vm: ScorpViewModel): String {
+    val session by vm.session.collectAsState()
+    return session.email.ifBlank { "not signed in" }
+}
+
+@Composable
+private fun MailSettings(vm: ScorpViewModel) {
+    val palette = LocalScorp.current
+    val settings by vm.settings.collectAsState()
+    val mail = settings.mail
+
+    var host by remember(mail.host) { mutableStateOf(mail.host) }
+    var port by remember(mail.port) { mutableStateOf(mail.port.toString()) }
+    var user by remember(mail.username) { mutableStateOf(mail.username) }
+    var password by remember { mutableStateOf("") }
+    var from by remember(mail.fromAddress) { mutableStateOf(mail.fromAddress) }
+    var security by remember(mail.security) { mutableStateOf(mail.security) }
+
+    Text(
+        "Codes for signing in are sent from your own mailbox. Nothing passes through a Scorp server, which is why the password sits in a local key file rather than under your account password.",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.muted,
+    )
+    Spacer(Modifier.height(10.dp))
+
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ScorpTextField(host, { host = it }, "SMTP host", Modifier.weight(1f))
+        ScorpTextField(port, { port = it }, "Port", Modifier.width(110.dp), monospace = true)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ScorpTextField(user, { user = it }, "Mail username", Modifier.weight(1f))
+        ScorpTextField(password, { password = it }, "App password (leave blank to keep)", Modifier.weight(1f))
+    }
+    ScorpTextField(from, { from = it }, "From address (optional)", Modifier.width(320.dp))
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        app.scorp.mail.MailSecurity.entries.forEach { mode ->
+            ScorpButton(
+                label = when (mode) {
+                    app.scorp.mail.MailSecurity.STARTTLS -> "STARTTLS"
+                    app.scorp.mail.MailSecurity.SSL -> "SSL"
+                    app.scorp.mail.MailSecurity.NONE -> "None"
+                },
+                onClick = { security = mode },
+                primary = security == mode,
+            )
+        }
+    }
+
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ScorpButton(
+            label = "Save",
+            onClick = {
+                vm.saveMailConfig(
+                    app.scorp.mail.MailConfig(
+                        host = host.trim(),
+                        port = port.toIntOrNull() ?: 587,
+                        username = user.trim(),
+                        fromAddress = from.trim().ifBlank { user.trim() },
+                        security = security,
+                        enabled = true,
+                    ),
+                    password,
+                )
+            },
+            primary = true,
+            icon = Icon.Check,
+        )
+        GhostButton("Send test email", onClick = { vm.sendTestMail() }, icon = Icon.Link)
     }
 }
 

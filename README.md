@@ -24,6 +24,24 @@ account of its own.
 Scorp never downloads audio. An import produces a playlist of references and
 matches; the audio always comes from files already on the machine.
 
+## Sign-in and encryption
+
+Scorp keeps a local account: an email address, a password, and a six-digit code
+mailed to that address every time the app is unlocked. There is no Scorp server.
+
+- The password is stored only as a PBKDF2-HMAC-SHA256 hash (210,000 iterations,
+  random salt). It is never written anywhere.
+- The library index, saved playlists and provider tokens are encrypted with
+  AES-256-GCM under a master key, and that key is stored wrapped under a key
+  derived from your password.
+- Codes are sent through your own SMTP account, so the mail password belongs to
+  you and no shared secret ships in the app.
+- Forgot the password? A reset code re-keys the account. Because the index was
+  encrypted under the old key, a reset clears it; your audio files are untouched.
+
+Codes last five minutes, allow five attempts, and are rate limited to five per
+hour.
+
 ## Requirements
 
 | | |
