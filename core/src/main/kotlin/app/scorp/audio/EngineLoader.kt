@@ -30,8 +30,13 @@ object EngineLoader {
                 load()
                 loaded.set(true)
             } catch (e: Throwable) {
-                failure = "The audio engine could not be loaded: ${e.message}. " +
-                    "Build it with ./scripts/build-native.sh and restart Scorp."
+                failure = "The audio engine is not built for this machine.\n\n" +
+                    "Run this once, then start Scorp again:\n" +
+                    if (AppPaths.isWindows()) {
+                        "    powershell -ExecutionPolicy Bypass -File .\\scripts\\build-native.ps1"
+                    } else {
+                        "    ./scripts/build-native.sh"
+                    }
                 throw AudioEngineException(failure!!, e)
             }
         }
@@ -47,7 +52,11 @@ object EngineLoader {
         if (stream == null) {
             // Fall back to an installed library on java.library.path, which is
             // what a packaged desktop install uses.
-            System.loadLibrary("scorp_engine")
+            try {
+                System.loadLibrary("scorp_engine")
+            } catch (e: UnsatisfiedLinkError) {
+                throw AudioEngineException("$libName was not found at $resource", e)
+            }
             return
         }
 

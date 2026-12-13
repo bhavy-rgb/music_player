@@ -65,9 +65,9 @@ val buildNative by tasks.registering {
                 "-DCMAKE_BUILD_TYPE=Release")
             isIgnoreExitValue = true
         }
-        val configureResult = configure.result.get()
-        if (configureResult.exitValue != 0) {
-            logger.warn("cmake configure failed; the app will run without audio until this is fixed")
+        val configureText = configure.standardOutput.asText.get() + configure.standardError.asText.get()
+        if (configure.result.get().exitValue != 0) {
+            logger.error("cmake configure failed, so Scorp will start without audio:\n$configureText")
             return@doLast
         }
 
@@ -75,8 +75,9 @@ val buildNative by tasks.registering {
             commandLine(cmake, "--build", buildDir.absolutePath, "--config", "Release", "--parallel")
             isIgnoreExitValue = true
         }
+        val buildText = build.standardOutput.asText.get() + build.standardError.asText.get()
         if (build.result.get().exitValue != 0) {
-            logger.warn("cmake build failed; the app will run without audio until this is fixed")
+            logger.error("cmake build failed, so Scorp will start without audio:\n$buildText")
             return@doLast
         }
 
@@ -100,7 +101,7 @@ val buildNative by tasks.registering {
         )
         val built = candidates.firstOrNull { it.exists() }
         if (built == null) {
-            logger.warn("the engine library was not produced at $buildDir")
+            logger.error("cmake reported success but $libName is not in $buildDir")
             return@doLast
         }
 
