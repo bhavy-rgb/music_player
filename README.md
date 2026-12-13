@@ -24,48 +24,17 @@ account of its own.
 Scorp never downloads audio. An import produces a playlist of references and
 matches; the audio always comes from files already on the machine.
 
-## Sign-in and encryption
+## Data and privacy
 
-Scorp keeps a local account: an email address, a password, and a six-digit code
-mailed to that address every time the app is unlocked. There is no Scorp server.
+Scorp has no account and no server. It opens straight into the library.
 
-- The password is stored only as a PBKDF2-HMAC-SHA256 hash (210,000 iterations,
-  random salt). It is never written anywhere.
-- The library index, saved playlists and provider tokens are encrypted with
-  AES-256-GCM under a master key, and that key is stored wrapped under a key
-  derived from your password.
-- Codes are sent through your own SMTP account, so the mail password belongs to
-  you and no shared secret ships in the app.
-- Forgot the password? A reset code re-keys the account. Because the index was
-  encrypted under the old key, a reset clears it; your audio files are untouched.
-
-Codes last five minutes, allow five attempts, and are rate limited to five per
-hour.
-
-## Landing backdrop
-
-The lock screen and the library open on a slow camera move: 184 WebP frames cut
-from a 12-second clip, played once as the app settles, then held.
-
-```
-video.mp4  ──ffmpeg──▶  184 × WebP (640×360, q48, 15fps)  ──pack──▶  backdrop.bin (3.5 MB)
-```
-
-Regenerate it from any clip:
-
-```bash
-./scripts/make-backdrop.sh hero.mp4
-```
-
-The frames live compressed in memory and are decoded into a 48-frame LRU cache,
-with the animation prefetching ahead of the playhead. Decoding all 184 up front
-would cost about 170 MB and compete with the audio engine, so the cache keeps a
-window around the current frame instead. The first frame is decoded eagerly, so
-the first paint is never empty.
-
-`Landing.frameFor` maps progress through four phases (hold in the fog, lift,
-plan across, dive) rather than one linear sweep, because a linear map reads as a
-slideshow and a phased one reads as a camera.
+- The library index and playlists are plain JSON under your user profile,
+  readable only by your account.
+- Spotify tokens are encrypted at rest with AES-256-GCM under a key file that
+  only your user can read, so a copied data folder does not hand over your
+  Spotify session.
+- Nothing leaves the machine except the requests you make: the Spotify API, the
+  redirect to your browser, and any reference link you choose to open.
 
 ## Requirements
 

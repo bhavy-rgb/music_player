@@ -93,16 +93,10 @@ class PkceTest {
 
 class TokenVaultTest {
 
-    private fun key(): javax.crypto.SecretKey {
-        val bytes = ByteArray(32)
-        java.security.SecureRandom().nextBytes(bytes)
-        return javax.crypto.spec.SecretKeySpec(bytes, "AES")
-    }
-
     @Test
     fun `round trips secrets`() {
         val dir = Files.createTempDirectory("vault-test")
-        val vault = TokenVault(dir.resolve("vault.bin"), key())
+        val vault = TokenVault(dir.resolve("vault.key"), dir.resolve("vault.bin"))
 
         vault.save(mapOf("access" to "abc", "refresh" to "def"))
         assertEquals(mapOf("access" to "abc", "refresh" to "def"), vault.load())
@@ -115,7 +109,7 @@ class TokenVaultTest {
     fun `tampered ciphertext is rejected`() {
         val dir = Files.createTempDirectory("vault-tamper")
         val dataFile = dir.resolve("vault.bin")
-        val vault = TokenVault(dataFile, key())
+        val vault = TokenVault(dir.resolve("vault.key"), dataFile)
         vault.save(mapOf("access" to "abc"))
 
         val bytes = Files.readAllBytes(dataFile)
@@ -126,98 +120,14 @@ class TokenVaultTest {
     }
 
     @Test
-    fun `another key cannot read the vault`() {
-        val dir = Files.createTempDirectory("vault-key")
-        val dataFile = dir.resolve("vault.bin")
-        TokenVault(dataFile, key()).save(mapOf("access" to "SECRETVALUE"))
-        assertEquals(emptyMap(), TokenVault(dataFile, key()).load())
-    }
-}
+    fun `a copied vault without its key cannot be read`() {
+        val first = Files.createTempDirectory("vault-a")
+        val second = Files.createTempDirectory("vault-b")
+        TokenVault(first.resolve("vault.key"), first.resolve("vault.bin"))
+            .save(mapOf("access" to "SECRETVALUE"))
 
-class AccountStoreTest {
-
-    @Test
-    fun `password unlocks the same master key and a wrong one does not`() {
-        val dir = Files.createTempDirectory("account")
-        val store = AccountStore(dir.resolve("account.json"))
-        val (record, key) = store.create("a@b.com", "correct horse battery".toCharArray())
-
-        assertEquals("a@b.com", record.email)
-        assertFalse(record.passwordHash.contains("correct horse"))
-
-        val unlocked = store.unlock("correct horse battery".toCharArray())
-        assertEquals(true, unlocked != null)
-        assertEquals(key.encoded.toList(), unlocked!!.encoded.toList())
-
-        assertNull(store.unlock("wrong password here".toCharArray()))
-    }
-
-    @Test
-    fun `changing the password keeps the data key`() {
-        val dir = Files.createTempDirectory("account-change")
-        val store = AccountStore(dir.resolve("account.json"))
-        val (_, key) = store.create("a@b.com", "first password 1".toCharArray())
-
-        store.changePassword("second password 2".toCharArray(), key)
-        assertNull(store.unlock("first password 1".toCharArray()))
-        assertEquals(key.encoded.toList(), store.unlock("second password 2".toCharArray())!!.encoded.toList())
-    }
-
-    @Test
-    fun `reset issues a fresh key`() {
-        val dir = Files.createTempDirectory("account-reset")
-        val store = AccountStore(dir.resolve("account.json"))
-        val (_, oldKey) = store.create("a@b.com", "first password 1".toCharArray())
-
-        val newKey = store.replaceAfterReset("third password 3".toCharArray())
-        assertEquals(false, newKey.encoded.contentEquals(oldKey.encoded))
-        assertNull(store.unlock("first password 1".toCharArray()))
-        assertEquals(newKey.encoded.toList(), store.unlock("third password 3".toCharArray())!!.encoded.toList())
-    }
-}
-
-class OtpServiceTest {
-
-    private var now = 1_000_000L
-
-    private fun service(dir: java.nio.file.Path) = OtpService(dir.resolve("otp.json"), clock = { now })
-
-    @Test
-    fun `code verifies once and then is gone`() {
-        val otp = service(Files.createTempDirectory("otp"))
-        val salt = "c2FsdA=="
-        val code = otp.issue(salt)!!
-
-        assertEquals(OtpResult.OK, otp.verify(code, salt))
-        assertEquals(OtpResult.NONE, otp.verify(code, salt))
-    }
-
-    @Test
-    fun `code expires`() {
-        val otp = service(Files.createTempDirectory("otp-exp"))
-        val salt = "c2FsdA=="
-        val code = otp.issue(salt)!!
-        now += OtpService.TTL_MS + 1
-        assertEquals(OtpResult.EXPIRED, otp.verify(code, salt))
-    }
-
-    @Test
-    fun `five wrong tries lock the code`() {
-        val otp = service(Files.createTempDirectory("otp-lock"))
-        val salt = "c2FsdA=="
-        val code = otp.issue(salt)!!
-        val wrong = if (code == "000000") "111111" else "000000"
-
-        repeat(4) { assertEquals(OtpResult.WRONG, otp.verify(wrong, salt)) }
-        assertEquals(OtpResult.LOCKED, otp.verify(wrong, salt))
-    }
-
-    @Test
-    fun `sends are rate limited`() {
-        val otp = service(Files.createTempDirectory("otp-rate"))
-        val salt = "c2FsdA=="
-        repeat(OtpService.MAX_SENDS_PER_HOUR) { assertEquals(true, otp.issue(salt) != null) }
-        assertNull(otp.issue(salt))
+        Files.copy(first.resolve("vault.bin"), second.resolve("vault.bin"))
+        assertEquals(emptyMap(), TokenVault(second.resolve("vault.key"), second.resolve("vault.bin")).load())
     }
 }
 

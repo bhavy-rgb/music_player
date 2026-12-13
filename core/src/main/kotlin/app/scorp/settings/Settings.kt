@@ -19,7 +19,6 @@ data class Settings(
     val spotifyClientId: String = "",
     val rememberSpotifySession: Boolean = true,
     val lyricsVisible: Boolean = false,
-    val mail: app.scorp.mail.MailConfig = app.scorp.mail.MailConfig(),
 )
 
 class SettingsStore(private val path: Path) {

@@ -22,13 +22,8 @@ what is not protected at all.
    `secrets.properties`; nothing is generated into the tree at build time.
 3. **No shared database key.** There is no backend and no shared database.
 4. **No server-side auth.** Nothing to authorise; the app acts only for the user.
-5. **Sensitive data is encrypted.** The library index, playlists and provider
-   tokens are AES-256-GCM under a key derived from the account password, with a
-   random 96-bit IV per write and a 128-bit tag.
-5a. **Passwords are hashed, never stored.** PBKDF2-HMAC-SHA256, 210,000
-   iterations, per-account salt, constant-time comparison.
-5b. **Codes are short-lived and attempt-limited.** Five minutes, five tries,
-   five sends per hour, stored only as a keyed hash.
+5. **Sensitive data is encrypted.** Provider tokens are AES-256-GCM under a
+   random key file, with a 96-bit IV per write and a 128-bit tag.
 6. **Auth is enforced where it matters.** Every Spotify call carries a bearer
    token that the app refreshes or discards; a 401 is never retried blindly.
 7. **Records are locked to their owner.** Data files are written `0600` on
@@ -63,14 +58,11 @@ what is not protected at all.
 
 Be clear about the boundary:
 
-- **The mail password sits under its own key file.** A reset has to send a code
-  before the account can be unlocked, so the SMTP password cannot be encrypted
-  under the account password. It is protected at the user level instead.
-- **Malware running as you can read an unlocked session.** The master key is in
-  memory while the app is open, and the mail key file is readable by your user.
-- **The lock is not a sandbox.** Someone who can replace the app's files can
-  swap in a build that skips the check. The encryption is what protects the
-  data; the lock screen is the polite way in.
+- **The library index is not encrypted.** It holds file paths and tags, which
+  are already readable by whoever is using the machine.
+- **The vault key sits beside the vault.** That protects against another user
+  account and against a copied folder; it does not protect against code running
+  as you.
 - **Reference links open in your browser.** Scorp validates the URL scheme but
   cannot vouch for the destination.
 - **Nothing is signed.** Release builds are unsigned; verify what you run.
