@@ -24,6 +24,15 @@ data class MailConfig(
 ) {
     fun isUsable(): Boolean =
         enabled && host.isNotBlank() && port in 1..65535 && username.isNotBlank() && fromAddress.isNotBlank()
+
+    /** Gmail and most providers want the full address here, not a display name. */
+    fun usernameLooksLikeAddress(): Boolean = ADDRESS.matches(username.trim())
+
+    fun fromLooksLikeAddress(): Boolean = ADDRESS.matches(fromAddress.trim())
+
+    companion object {
+        private val ADDRESS = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]{2,}$""")
+    }
 }
 
 class MailException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -41,6 +50,23 @@ class SmtpMailer {
     fun send(config: MailConfig, password: String, to: String, subject: String, body: String) {
         if (!config.isUsable()) throw MailException("Email is not configured yet.")
 
+        try {
+            deliver(config, password, to, subject, body)
+        } catch (first: MailException) {
+            val text = (first.message ?: "").lowercase()
+            val refusedPlainAuth = text.contains("530") || text.contains("starttls")
+            if (config.security == MailSecurity.STARTTLS && refusedPlainAuth) {
+                // Gmail answers 530 when it will not take credentials before
+                // TLS. Port 465 with implicit TLS is the same mailbox, so try
+                // it once before handing the user something to debug.
+                deliver(config.copy(port = 465, security = MailSecurity.SSL), password, to, subject, body)
+            } else {
+                throw first
+            }
+        }
+    }
+
+    private fun deliver(config: MailConfig, password: String, to: String, subject: String, body: String) {
         val props = Properties().apply {
             put("mail.smtp.host", config.host)
             put("mail.smtp.port", config.port.toString())
@@ -83,6 +109,8 @@ class SmtpMailer {
     private fun friendly(error: Throwable): String {
         val text = (error.message ?: "").lowercase()
         return when {
+            text.contains("530") || text.contains("starttls") ->
+                "The server refused credentials before encryption. Choose SSL with port 465."
             text.contains("authentication") || text.contains("535") ->
                 "The mail server rejected the username or password."
             text.contains("unknown host") || text.contains("connect") ->

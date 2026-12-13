@@ -254,6 +254,13 @@ private fun MailSettings(vm: ScorpViewModel) {
         ScorpTextField(user, { user = it }, "Mail username", Modifier.weight(1f))
         ScorpTextField(password, { password = it }, "App password (leave blank to keep)", Modifier.weight(1f))
     }
+    if (user.isNotBlank() && !user.contains("@")) {
+        Text(
+            "Use the full address, like name@gmail.com. A display name is rejected by the server.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.alert,
+        )
+    }
     ScorpTextField(from, { from = it }, "From address (optional)", Modifier.width(320.dp))
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

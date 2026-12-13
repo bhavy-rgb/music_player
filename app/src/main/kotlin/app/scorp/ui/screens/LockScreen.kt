@@ -255,6 +255,19 @@ private fun SetupForm(
         Field("Mail username", mailUser, onMailUser, modifier = Modifier.weight(1f))
         Field("App password", mailPassword, onMailPassword, modifier = Modifier.weight(1f), secret = true)
     }
+    if (mailUser.isNotBlank() && !mailUser.contains("@")) {
+        Text(
+            "This has to be the full address, like name@gmail.com. Gmail rejects a display name.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.alert,
+        )
+    } else {
+        Text(
+            "Gmail needs an app password of 16 characters, not your account password.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.faint,
+        )
+    }
     Field("From address (optional)", fromAddress, onFromAddress)
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
