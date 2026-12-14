@@ -35,6 +35,7 @@ import app.scorp.ui.GhostButton
 import app.scorp.ui.Hairline
 import app.scorp.ui.Icon
 import app.scorp.ui.FolderPickerDialog
+import androidx.compose.runtime.LaunchedEffect
 import app.scorp.ui.KeyValueRow
 import app.scorp.ui.LocalScorp
 import app.scorp.ui.ScorpButton
@@ -149,6 +150,10 @@ fun SettingsScreen(vm: ScorpViewModel) {
             GhostButton("Forget saved tokens", onClick = { vm.disconnectSpotify() }, icon = Icon.Trash)
         }
 
+        SettingsSection(title = "Performance") {
+            PerformancePanel(vm)
+        }
+
         SettingsSection(title = "Storage") {
             Text(
                 "Settings, the library index and your encrypted Spotify tokens live in one folder inside your user profile. Scorp writes nowhere else.",
@@ -201,6 +206,29 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
             content()
         }
     }
+}
+
+@Composable
+private fun PerformancePanel(vm: ScorpViewModel) {
+    val palette = LocalScorp.current
+    var stats by remember { mutableStateOf(vm.memoryStats()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            stats = vm.memoryStats()
+            kotlinx.coroutines.delay(2_000)
+        }
+    }
+
+    KeyValueRow("Heap in use", "${stats.usedMb} MB of ${stats.maxMb} MB")
+    KeyValueRow("Backdrop frames held", "${stats.cachedFrames} of ${stats.frameBudget}")
+    Text(
+        "Scorp runs on a fixed 256 MB heap. The backdrop keeps twelve decoded frames and drops the oldest as the camera moves, so memory stays flat instead of growing with the sequence.",
+        style = MaterialTheme.typography.bodySmall,
+        color = palette.faint,
+    )
+    Spacer(Modifier.height(8.dp))
+    ScorpButton("Release image memory", onClick = { vm.releaseMemory() }, icon = Icon.Trash)
 }
 
 @Composable

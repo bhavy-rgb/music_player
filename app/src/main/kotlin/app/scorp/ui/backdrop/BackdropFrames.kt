@@ -11,11 +11,11 @@ import java.nio.ByteOrder
 /**
  * The landing backdrop: a frame sequence packed into one resource.
  *
- * The frames stay compressed in memory (about 3.5 MB) and are decoded on
- * demand into a small LRU cache. Decoding all 184 frames up front would cost
- * roughly 170 MB and fight the audio engine for memory, so the cache keeps a
- * window around the playhead and the animation prefetches ahead of itself.
- * That is the difference between a smooth sweep and a stutter on first play.
+ * The frames stay compressed in memory (about 2 MB) and are decoded on demand
+ * into a 12-frame LRU: roughly 6 MB of bitmaps at 480x270. Decoding all 184 up
+ * front would cost about 95 MB, which is a quarter of the whole heap budget for
+ * an image that sits behind a scrim. The animation prefetches four frames
+ * ahead, which is enough to keep the sweep smooth.
  */
 object BackdropFrames {
 
@@ -77,7 +77,7 @@ object BackdropFrames {
 /** Decoded frames, kept small on purpose. */
 object BackdropCache {
 
-    private const val CAPACITY = 48
+    private const val CAPACITY = 12
 
     private val cache = object : LinkedHashMap<Int, ImageBitmap>(CAPACITY, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, ImageBitmap>?): Boolean =
@@ -116,10 +116,13 @@ object BackdropCache {
     }
 
     @Synchronized
+    fun cachedCount(): Int = cache.size
+
+    @Synchronized
     fun cachedIndices(): Set<Int> = cache.keys.toSet()
 
     /** Decodes a window around [index] off the UI thread. */
-    suspend fun prefetch(index: Int, radius: Int = 12) = withContext(Dispatchers.Default) {
+    suspend fun prefetch(index: Int, radius: Int = 4) = withContext(Dispatchers.Default) {
         val pack = BackdropFrames.load() ?: return@withContext
         val from = (index - 2).coerceAtLeast(0)
         val to = (index + radius).coerceAtMost(pack.frames.size - 1)

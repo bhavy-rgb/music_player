@@ -19,6 +19,7 @@ import app.scorp.settings.AppPaths
 import app.scorp.settings.Settings
 import app.scorp.settings.SettingsStore
 import app.scorp.settings.ThemeMode
+import app.scorp.ui.backdrop.BackdropCache
 import app.scorp.spotify.SpotifyAuth
 import app.scorp.spotify.SpotifyAuthException
 import app.scorp.spotify.SpotifyConfig
@@ -37,6 +38,13 @@ import java.awt.Desktop
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+
+data class MemoryStats(
+    val usedMb: Int,
+    val maxMb: Int,
+    val cachedFrames: Int,
+    val frameBudget: Int = 12,
+)
 
 data class ScanState(
     val running: Boolean = false,
@@ -429,6 +437,20 @@ class ScorpViewModel(private val scope: CoroutineScope) {
     fun setRememberSession(enabled: Boolean) {
         updateSettings(_settings.value.copy(rememberSpotifySession = enabled))
         if (!enabled) vault?.clear()
+    }
+
+    /** What the process is holding, so the numbers are visible instead of guessed. */
+    fun memoryStats(): MemoryStats {
+        val runtime = Runtime.getRuntime()
+        val used = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+        val max = runtime.maxMemory() / (1024 * 1024)
+        return MemoryStats(used.toInt(), max.toInt(), BackdropCache.cachedCount())
+    }
+
+    fun releaseMemory() {
+        BackdropCache.clear()
+        System.gc()
+        _notice.value = "Image cache released."
     }
 
     fun dismissNotice() {

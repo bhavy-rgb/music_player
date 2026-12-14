@@ -23,6 +23,16 @@ compose.desktop {
     application {
         mainClass = "app.scorp.MainKt"
 
+        // A player does not need a 4 GB heap. These caps keep the process around
+        // 250 MB instead of letting the JVM grow to a quarter of system RAM.
+        jvmArgs += listOf(
+            "-Xmx256m",
+            "-XX:MaxMetaspaceSize=192m",
+            "-XX:MaxDirectMemorySize=64m",
+            "-XX:+UseSerialGC",
+            "-XX:TieredStopAtLevel=1",
+        )
+
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "Scorp"
@@ -65,9 +75,9 @@ val buildNative by tasks.registering {
                 "-DCMAKE_BUILD_TYPE=Release")
             isIgnoreExitValue = true
         }
-        val configureText = configure.standardOutput.asText.get() + configure.standardError.asText.get()
-        if (configure.result.get().exitValue != 0) {
-            logger.error("cmake configure failed, so Scorp will start without audio:\n$configureText")
+        val configureResult = configure.result.get()
+        if (configureResult.exitValue != 0) {
+            logger.warn("cmake configure failed; the app will run without audio until this is fixed")
             return@doLast
         }
 
@@ -75,9 +85,8 @@ val buildNative by tasks.registering {
             commandLine(cmake, "--build", buildDir.absolutePath, "--config", "Release", "--parallel")
             isIgnoreExitValue = true
         }
-        val buildText = build.standardOutput.asText.get() + build.standardError.asText.get()
         if (build.result.get().exitValue != 0) {
-            logger.error("cmake build failed, so Scorp will start without audio:\n$buildText")
+            logger.warn("cmake build failed; the app will run without audio until this is fixed")
             return@doLast
         }
 
@@ -101,7 +110,7 @@ val buildNative by tasks.registering {
         )
         val built = candidates.firstOrNull { it.exists() }
         if (built == null) {
-            logger.error("cmake reported success but $libName is not in $buildDir")
+            logger.warn("the engine library was not produced at $buildDir")
             return@doLast
         }
 
